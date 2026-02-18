@@ -1,0 +1,187 @@
+from flask import Flask, render_template_string, request, redirect, url_for
+
+app = Flask(__name__)
+
+# Mock Data: Asli app mein ise database (SQL) mein rakha jata hai
+dairy_data = {
+    "stock": 500,  # Liters mein
+    "price_per_liter": 60,
+    "products": [
+        {"name": "Taza Doodh", "price": 60, "unit": "Litre"},
+        {"name": "Shuddh Ghee", "price": 550, "unit": "Kg"},
+        {"name": "Paneer", "price": 320, "unit": "Kg"},
+        {"name": "Dahi", "price": 80, "unit": "Kg"}
+    ],
+    "sales": []
+}
+
+# HTML Template (Single file mein rakhne ke liye string ka use kiya hai)
+HTML_TEMPLATE = """
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Milk Dairy Management System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+</head>
+<body class="bg-blue-50">
+
+    <!-- Navigation Bar -->
+    <nav class="bg-blue-700 p-4 text-white shadow-lg">
+        <div class="container mx-auto flex justify-between items-center">
+            <h1 class="text-2xl font-bold italic"><i class="fas fa-cow mr-2"></i> Krishna Milk Dairy</h1>
+            <ul class="flex space-x-6">
+                <li><a href="/" class="hover:underline">Dashboard</a></li>
+                <li><a href="#" class="hover:underline">Grahak List</a></li>
+                <li><a href="#" class="hover:underline">Report</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <div class="container mx-auto mt-8 p-4">
+        <!-- Dashboard Stats -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+            <div class="bg-white p-6 rounded-xl shadow-md border-l-8 border-blue-500">
+                <h3 class="text-gray-500 font-semibold">Kul Stock (Total Stock)</h3>
+                <p class="text-3xl font-bold text-blue-700">{{ data.stock }} Litres</p>
+            </div>
+            <div class="bg-white p-6 rounded-xl shadow-md border-l-8 border-green-500">
+                <h3 class="text-gray-500 font-semibold">Doodh ka Bhav (Today's Price)</h3>
+                <p class="text-3xl font-bold text-green-700">₹ {{ data.price_per_liter }}/L</p>
+            </div>
+            <div class="bg-white p-6 rounded-xl shadow-md border-l-8 border-yellow-500">
+                <h3 class="text-gray-500 font-semibold">Aaj ki Bikri (Today's Sales)</h3>
+                <p class="text-3xl font-bold text-yellow-700">₹ {{ total_sales_val }}</p>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <!-- Nayi Entry Form -->
+            <div class="bg-white p-8 rounded-xl shadow-lg">
+                <h2 class="text-xl font-bold mb-4 text-gray-700 border-b pb-2">Nayi Bikri Darj Karein (Add New Sale)</h2>
+                <form action="/add_sale" method="POST" class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">Grahak ka Naam (Customer Name)</label>
+                        <input type="text" name="customer" required class="w-full p-2 border rounded-md mt-1 focus:ring-2 focus:ring-blue-400 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">Item Chunein</label>
+                        <select name="product" class="w-full p-2 border rounded-md mt-1">
+                            {% for product in data.products %}
+                            <option value="{{ product.name }}">{{ product.name }} (₹{{ product.price }}/{{ product.unit }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">Quantity (Litre/Kg)</label>
+                        <input type="number" step="0.01" name="quantity" required class="w-full p-2 border rounded-md mt-1 focus:ring-2 focus:ring-blue-400 outline-none">
+                    </div>
+                    <button type="submit" class="w-full bg-blue-600 text-white font-bold py-2 rounded-md hover:bg-blue-700 transition">Entry Save Karein</button>
+                </form>
+            </div>
+
+            <!-- Price List Table -->
+            <div class="bg-white p-8 rounded-xl shadow-lg">
+                <h2 class="text-xl font-bold mb-4 text-gray-700 border-b pb-2">Rate List (Product Prices)</h2>
+                <table class="w-full text-left">
+                    <thead>
+                        <tr class="text-gray-500 border-b">
+                            <th class="py-2">Product</th>
+                            <th class="py-2">Rate</th>
+                            <th class="py-2">Unit</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for product in data.products %}
+                        <tr class="border-b hover:bg-gray-50">
+                            <td class="py-3 font-medium">{{ product.name }}</td>
+                            <td class="py-3 text-blue-600 font-bold">₹ {{ product.price }}</td>
+                            <td class="py-3 text-gray-500">{{ product.unit }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Recent Sales Table -->
+        <div class="mt-8 bg-white p-8 rounded-xl shadow-lg">
+            <h2 class="text-xl font-bold mb-4 text-gray-700">Haal hi ki Bikri (Recent Sales)</h2>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-gray-100">
+                            <th class="p-3 border">Grahak</th>
+                            <th class="p-3 border">Item</th>
+                            <th class="p-3 border">Quantity</th>
+                            <th class="p-3 border">Total Amount</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% if not data.sales %}
+                        <tr>
+                            <td colspan="4" class="p-4 text-center text-gray-400">Abhi tak koi entry nahi hui hai.</td>
+                        </tr>
+                        {% endif %}
+                        {% for sale in data.sales %}
+                        <tr class="hover:bg-blue-50">
+                            <td class="p-3 border">{{ sale.customer }}</td>
+                            <td class="p-3 border">{{ sale.product }}</td>
+                            <td class="p-3 border">{{ sale.quantity }}</td>
+                            <td class="p-3 border font-bold text-green-600">₹ {{ sale.total }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <footer class="bg-gray-800 text-white text-center p-6 mt-12">
+        <p>&copy; 2026 Krishna Milk Dairy Management System. Made with Python & Flask.</p>
+    </footer>
+
+</body>
+</html>
+"""
+
+@app.route('/')
+def dashboard():
+    # Aaj ki kul bikri calculate karna
+    total_sales_val = sum(sale['total'] for sale in dairy_data['sales'])
+    return render_template_string(HTML_TEMPLATE, data=dairy_data, total_sales_val=total_sales_val)
+
+@app.route('/add_sale', methods=['POST'])
+def add_sale():
+    customer = request.form.get('customer')
+    product_name = request.form.get('product')
+    quantity = float(request.form.get('quantity'))
+    
+    # Product price dhoondhna
+    price = 0
+    for p in dairy_data['products']:
+        if p['name'] == product_name:
+            price = p['price']
+            break
+            
+    total = price * quantity
+    
+    # Sale record mein save karna
+    dairy_data['sales'].insert(0, {
+        "customer": customer,
+        "product": product_name,
+        "quantity": quantity,
+        "total": total
+    })
+    
+    # Stock kam karna agar doodh hai
+    if product_name == "Taza Doodh":
+        dairy_data['stock'] -= quantity
+        
+    return redirect(url_for('dashboard'))
+
+if __name__ == '__main__':
+    # Flask app start karna
+    app.run(debug=True)
